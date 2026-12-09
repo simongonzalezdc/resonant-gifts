@@ -2,22 +2,63 @@
 """Generate llms.txt from the README and check the public gift inventory."""
 import argparse
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER = 'simongonzalezdc'
 API = 'https://api.github.com'
 EXCLUDED = {'resonant-field', 'resonant-gifts'}  # Theme and this index, respectively.
+TOKEN = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN') or ''
+BACKOFF = (0, 2, 8)  # Seconds to wait before each attempt, so a 403 or 429 is tried three times.
+
+
+class ApiRefused(OSError):
+    """The GitHub API answered 403 or 429 on the last allowed attempt."""
 
 
 def api(path):
-    request = Request(API + path, headers={'Accept': 'application/vnd.github+json',
-                                           'User-Agent': 'resonant-gifts-index-check'})
-    with urlopen(request, timeout=30) as response:
-        return json.load(response)
+    headers = {'Accept': 'application/vnd.github+json',
+               'User-Agent': 'resonant-gifts-index-check'}
+    if TOKEN:
+        headers['Authorization'] = f'Bearer {TOKEN}'
+    for attempt, pause in enumerate(BACKOFF):
+        time.sleep(pause)
+        request = Request(API + path, headers=headers)
+        try:
+            with urlopen(request, timeout=30) as response:
+                # stdout keeps only the verdict lines; the budget line goes to the log.
+                print(f'GitHub API {path}: {"GITHUB_TOKEN set" if TOKEN else "no GITHUB_TOKEN set"}; '
+                      f'x-ratelimit-limit={response.headers.get("x-ratelimit-limit", "unknown")}',
+                      file=sys.stderr)
+                return json.load(response)
+        except HTTPError as error:
+            if error.code not in (403, 429):
+                raise
+            if attempt == len(BACKOFF) - 1:
+                raise ApiRefused(refusal(error)) from error
+            print(f'GitHub API answered {error.code} (attempt {attempt + 1} of {len(BACKOFF)}); '
+                  f'retrying in {BACKOFF[attempt + 1]}s', file=sys.stderr)
+
+
+def refusal(error):
+    """Name the cause, the rate-limit budget in force, and the remedy."""
+    headers = error.headers or {}
+    limited = (error.code == 429 or headers.get('x-ratelimit-remaining') == '0'
+               or 'retry-after' in headers)
+    limit = headers.get('x-ratelimit-limit') or ('unknown' if TOKEN else '60')
+    budget = f'budget {limit}/hour, {"GITHUB_TOKEN set" if TOKEN else "no GITHUB_TOKEN set"}'
+    if limited:
+        remedy = 'retry later' if TOKEN else 'set GITHUB_TOKEN to raise the budget'
+    else:
+        remedy = 'check that the token may read public repositories' if TOKEN else 'set GITHUB_TOKEN and retry'
+    return (f'GitHub API refused the inventory read ({error.code}, {"rate limit" if limited else "forbidden"}; '
+            f'{len(BACKOFF)} attempts; {budget}); {remedy}')
 
 
 def rows(readme):
