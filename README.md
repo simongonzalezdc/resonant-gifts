@@ -33,6 +33,10 @@ and always win.
 
 `Provenance: every row's source link above; all links verified live 2026-09-01.`
 
+The separate [resonant-field](https://github.com/simongonzalezdc/resonant-field) repository is a design-system theme, not a gift. This repository is the index itself. Neither is included in the gift count.
+
+To regenerate the agent index after editing the gift table, run `python3 scripts/gift_index.py --write`. Run `python3 scripts/gift_index.py` to check the generated file, counts, GitHub description, and public repository inventory.
+
 ## Lexicon — the ecosystem's terms, plainly
 
 Plain-English restatements, attributed to their canonical sources. The

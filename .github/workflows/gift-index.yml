@@ -1,0 +1,16 @@
+name: Gift index
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check generated index and public repository inventory
+        run: python3 scripts/gift_index.py
